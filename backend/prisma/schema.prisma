@@ -1,0 +1,167 @@
+// Phase 1 schema — core entities only.
+// interview_sessions, interview_qa, resumes tables land in later phases.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  USER
+  ADMIN
+}
+
+enum Difficulty {
+  EASY
+  MEDIUM
+  HARD
+}
+
+enum SubmissionStatus {
+  PENDING
+  RUNNING
+  ACCEPTED
+  WRONG_ANSWER
+  TIME_LIMIT_EXCEEDED
+  MEMORY_LIMIT_EXCEEDED
+  RUNTIME_ERROR
+  COMPILE_ERROR
+  INTERNAL_ERROR // our system failed, not the user's code — surfaced separately in UI
+}
+
+enum InterviewStatus {
+  IN_PROGRESS
+  COMPLETED
+  ABANDONED
+}
+
+model User {
+  id           String   @id @default(uuid())
+  email        String   @unique
+  passwordHash String
+  name         String
+  role         Role     @default(USER)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  submissions     Submission[]
+  topicProgress   UserTopicProgress[]
+  interviewSessions InterviewSession[]
+
+  @@index([email])
+}
+
+model Topic {
+  id          String  @id @default(uuid())
+  name        String  @unique
+  slug        String  @unique
+  description String?
+
+  problems Problem[]
+  progress UserTopicProgress[]
+  interviewSessions InterviewSession[]
+}
+
+model Problem {
+  id            String     @id @default(uuid())
+  title         String
+  slug          String     @unique
+  description   String
+  difficulty    Difficulty
+  timeLimitMs   Int        @default(2000)
+  memoryLimitKb Int        @default(256000)
+  isPublished   Boolean    @default(false) // draft problems shouldn't be visible to users
+  createdAt     DateTime   @default(now())
+  updatedAt     DateTime   @updatedAt
+
+  topics      Topic[]
+  testCases   TestCase[]
+  submissions Submission[]
+
+  @@index([difficulty])
+  @@index([isPublished])
+}
+
+model TestCase {
+  id             String  @id @default(uuid())
+  problem        Problem @relation(fields: [problemId], references: [id], onDelete: Cascade)
+  problemId      String
+  input          String
+  expectedOutput String
+  isSample       Boolean @default(false) // sample cases are visible to the user; others are hidden at judge time
+
+  @@index([problemId])
+}
+
+model Submission {
+  id           String           @id @default(uuid())
+  user         User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId       String
+  problem      Problem          @relation(fields: [problemId], references: [id], onDelete: Cascade)
+  problemId    String
+  code         String
+  languageId   Int // maps to Judge0 language id
+  status       SubmissionStatus @default(PENDING)
+  runtimeMs    Int?
+  memoryKb     Int?
+  errorMessage String? // populated on RUNTIME_ERROR / COMPILE_ERROR / INTERNAL_ERROR
+  createdAt    DateTime         @default(now())
+
+  @@index([userId])
+  @@index([problemId])
+  @@index([userId, problemId])
+}
+
+// Pre-built for the Phase 3 analytics dashboard so we don't need a breaking
+// migration later. Unused by the API until then.
+model UserTopicProgress {
+  id              String    @id @default(uuid())
+  user            User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId          String
+  topic           Topic     @relation(fields: [topicId], references: [id], onDelete: Cascade)
+  topicId         String
+  solvedCount     Int       @default(0)
+  attemptCount    Int       @default(0)
+  lastPracticedAt DateTime?
+
+  @@unique([userId, topicId])
+}
+
+// A single mock interview attempt: one topic/difficulty, a series of Q&A turns.
+model InterviewSession {
+  id         String           @id @default(uuid())
+  user       User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId     String
+  topic      Topic?           @relation(fields: [topicId], references: [id], onDelete: SetNull)
+  topicId    String?
+  difficulty Difficulty
+  status     InterviewStatus  @default(IN_PROGRESS)
+  createdAt  DateTime         @default(now())
+  completedAt DateTime?
+
+  turns InterviewQA[]
+
+  @@index([userId])
+  @@index([status])
+}
+
+// One question/answer turn within a session. turnNumber orders follow-ups
+// (turn 1 = opening question, turn 2+ = AI-generated follow-ups).
+model InterviewQA {
+  id          String           @id @default(uuid())
+  session     InterviewSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  sessionId   String
+  turnNumber  Int
+  question    String
+  answer      String?          // null until the user submits a response
+  feedback    String?          // AI evaluation, populated after the answer is submitted
+  score       Int?             // 1-10, populated after evaluation
+  createdAt   DateTime         @default(now())
+
+  @@unique([sessionId, turnNumber])
+  @@index([sessionId])
+}

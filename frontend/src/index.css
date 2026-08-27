@@ -1,0 +1,30 @@
+@import url("https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500;9..144,600&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500;600&display=swap");
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  * {
+    @apply border-hairline;
+  }
+  html {
+    color-scheme: dark;
+  }
+  body {
+    @apply bg-bg text-ink font-body antialiased;
+  }
+  ::selection {
+    @apply bg-amber/30 text-ink;
+  }
+  :focus-visible {
+    outline: 2px solid theme("colors.amber");
+    outline-offset: 2px;
+  }
+}
+
+@layer components {
+  .input {
+    @apply rounded-md border border-hairline bg-bg px-3 py-2 text-sm text-ink outline-none transition placeholder:text-faint focus:border-amber/60;
+  }
+}
